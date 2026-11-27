@@ -1,0 +1,2303 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Desa Gak Waras</title>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#17251a;font-family:Arial}
+canvas{display:block;image-rendering:pixelated}
+
+#hud{
+position:absolute;top:10px;left:10px;
+background:#17251adf;color:white;
+padding:12px;border-radius:12px;
+font-size:14px;line-height:1.7;
+border:2px solid #ffffff30;
+}
+
+#map{
+position:absolute;right:12px;top:12px;
+width:150px;height:150px;
+border:3px solid white;border-radius:8px;
+}
+#controls{
+position:absolute;
+bottom:10px;
+left:10px;
+background:#17251adf;
+color:white;
+padding:10px;
+border-radius:10px;
+font-size:12px;
+pointer-events:none;
+}
+
+#mobileControls{
+display:none;
+position:fixed;
+inset:0;
+z-index:20;
+pointer-events:none;
+user-select:none;
+-webkit-user-select:none;
+touch-action:none;
+}
+
+#joystick{
+position:absolute;
+left:25px;
+bottom:35px;
+width:140px;
+height:140px;
+border-radius:50%;
+background:#ffffff25;
+border:3px solid #ffffff70;
+pointer-events:auto;
+touch-action:none;
+}
+
+#stick{
+position:absolute;
+width:58px;
+height:58px;
+left:41px;
+top:41px;
+border-radius:50%;
+background:#ffffffbb;
+border:3px solid #fff;
+box-shadow:0 4px 12px #0005;
+}
+
+#mobileButtons{
+position:absolute;
+right:20px;
+bottom:25px;
+display:grid;
+grid-template-columns:repeat(2,70px);
+gap:10px;
+pointer-events:auto;
+}
+
+.mobileBtn{
+height:65px;
+border-radius:18px;
+border:2px solid #ffffff90;
+background:#24352ddd;
+color:white;
+font-weight:bold;
+font-size:16px;
+touch-action:none;
+user-select:none;
+-webkit-user-select:none;
+}
+
+.mobileBtn:active{
+background:#e0b94d;
+transform:scale(.95);
+}
+
+#mobileInteract{
+grid-column:span 2;
+height:75px;
+background:#b58b32ee;
+font-size:18px;
+}
+
+@media(max-width:768px){
+#mobileControls{
+display:block;
+}
+
+#controls{
+display:none;
+}
+
+#hud{
+font-size:11px;
+padding:7px;
+line-height:1.45;
+}
+
+#map{
+width:100px;
+height:100px;
+top:8px;
+right:8px;
+}
+
+#dialog{
+bottom:170px;
+font-size:14px;
+padding:12px;
+}
+
+#dialog small{
+display:none;
+}
+}
+
+#dialog{
+display:none;position:absolute;bottom:90px;left:50%;
+transform:translateX(-50%);
+width:min(550px,90%);
+background:#30271e;color:white;
+border:3px solid #e8c36e;
+border-radius:12px;padding:15px;text-align:center;
+}
+
+#name{color:#ffd86e;font-weight:bold;margin-bottom:8px}
+
+#toast{
+position:absolute;top:45%;left:50%;
+transform:translate(-50%,-50%);
+color:white;background:#000b;
+padding:12px 20px;border-radius:15px;
+display:none;text-align:center;
+}
+</style>
+</head>
+<body>
+<script src="/socket.io/socket.io.js"></script>
+<canvas id="game"></canvas>
+<canvas id="map"></canvas>
+
+<div id="hud">
+<b>🏘️ DESA GAK WARAS</b><br>
+👤 Hervian<br>
+⭐ Level: <span id="level">1</span><br>
+💰 Rp<span id="money">5000</span><br>
+🍚 Lapar: <span id="hunger">100</span>%<br>
+🪵 Kayu: <span id="wood">0</span><br>
+🪨 Batu: <span id="stone">0</span><br>
+🐟 Ikan: <span id="fish">0</span><br>
+⭐ XP: <span id="xp">0</span>
+</div>
+
+<div id="controls">
+<b>CONTROL</b><br>
+WASD / Arrow: Jalan<br>
+SHIFT: Lari<br>
+E: Interaksi<br>
+F: Mancing<br>
+Q: Makan<br>
+R: Jual barang
+</div>
+
+<div id="dialog">
+<div id="name"></div>
+<div id="text"></div>
+<br><small>Tekan E / tombol INTERAKSI untuk menutup</small>
+</div>
+
+<div id="toast"></div>
+<div id="mobileControls">
+
+    <div id="joystick">
+        <div id="stick"></div>
+    </div>
+
+    <div id="mobileButtons">
+
+        <button class="mobileBtn" id="mobileRun">
+            🏃
+        </button>
+
+        <button class="mobileBtn" id="mobileFish">
+            🎣
+        </button>
+
+        <button class="mobileBtn" id="mobileEat">
+            🍚
+        </button>
+
+        <button class="mobileBtn" id="mobileSell">
+            💰
+        </button>
+
+        <button class="mobileBtn" id="mobileInteract">
+            INTERAKSI
+        </button>
+
+    </div>
+
+</div>
+
+<script>
+
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const map=document.getElementById("map");
+const mctx=map.getContext("2d");
+
+function resize(){
+canvas.width=innerWidth;
+canvas.height=innerHeight;
+}
+resize();
+window.addEventListener("resize",resize);
+
+map.width=150;
+map.height=150;
+
+const W=2600,H=2200;
+// ===== MULTIPLAYER =====
+const socket = io();
+const myName = prompt("Masukkan nama warga desa:") || "Warga";
+const otherPlayers = {};
+
+socket.emit("joinGame", myName);
+
+socket.on("currentPlayers", (players) => {
+    for (const id in players) {
+        if (id !== socket.id) {
+            otherPlayers[id] = players[id];
+        }
+    }
+});
+
+socket.on("playerJoined", (player) => {
+    otherPlayers[player.id] = player;
+});
+
+socket.on("playerMoved", (data) => {
+    if (otherPlayers[data.id]) {
+        otherPlayers[data.id].x = data.x;
+        otherPlayers[data.id].y = data.y;
+    }
+});
+
+socket.on("playerLeft", (id) => {
+    delete otherPlayers[id];
+});
+
+const player={
+x:1300,y:1100,
+money:5000,
+hunger:100,
+wood:0,stone:0,fish:0,
+level:1,xp:0,
+direction:"down",
+frame:0
+};
+
+let camera={x:0,y:0};
+let keys={};
+let time=0;
+// ================================
+// MOBILE CONTROLS
+// ================================
+
+let mobileDX=0;
+let mobileDY=0;
+let mobileRunning=false;
+
+const joystick=document.getElementById("joystick");
+const stick=document.getElementById("stick");
+
+let joystickActive=false;
+
+joystick.addEventListener("pointerdown",e=>{
+    e.preventDefault();
+    joystickActive=true;
+    joystick.setPointerCapture(e.pointerId);
+    moveJoystick(e);
+});
+
+joystick.addEventListener("pointermove",e=>{
+    if(!joystickActive)return;
+    moveJoystick(e);
+});
+
+function moveJoystick(e){
+
+    const rect=joystick.getBoundingClientRect();
+
+    const centerX=rect.width/2;
+    const centerY=rect.height/2;
+
+    let dx=e.clientX-rect.left-centerX;
+    let dy=e.clientY-rect.top-centerY;
+
+    const max=42;
+
+    const distance=Math.hypot(dx,dy);
+
+    if(distance>max){
+        dx=dx/distance*max;
+        dy=dy/distance*max;
+    }
+
+    stick.style.left=(centerX-29+dx)+"px";
+    stick.style.top=(centerY-29+dy)+"px";
+
+    mobileDX=dx/max;
+    mobileDY=dy/max;
+}
+
+function resetJoystick(){
+
+    joystickActive=false;
+    mobileDX=0;
+    mobileDY=0;
+
+    stick.style.left="41px";
+    stick.style.top="41px";
+}
+
+joystick.addEventListener("pointerup",resetJoystick);
+joystick.addEventListener("pointercancel",resetJoystick);
+joystick.addEventListener("lostpointercapture",resetJoystick);
+
+
+// Tombol lari
+const runButton=document.getElementById("mobileRun");
+
+runButton.addEventListener("pointerdown",e=>{
+    e.preventDefault();
+    mobileRunning=true;
+});
+
+runButton.addEventListener("pointerup",()=>{
+    mobileRunning=false;
+});
+
+runButton.addEventListener("pointercancel",()=>{
+    mobileRunning=false;
+});
+
+runButton.addEventListener("pointerleave",()=>{
+    mobileRunning=false;
+});
+
+
+// Tombol aksi
+document.getElementById("mobileInteract")
+.addEventListener("pointerdown",e=>{
+    e.preventDefault();
+
+    if(document.getElementById("dialog").style.display==="block"){
+        closeDialog();
+    }else{
+        interact();
+    }
+});
+
+document.getElementById("mobileFish")
+.addEventListener("pointerdown",e=>{
+    e.preventDefault();
+    fishing();
+});
+
+document.getElementById("mobileEat")
+.addEventListener("pointerdown",e=>{
+    e.preventDefault();
+    eat();
+});
+
+document.getElementById("mobileSell")
+.addEventListener("pointerdown",e=>{
+    e.preventDefault();
+    sell();
+});
+
+window.addEventListener("keydown",e=>{
+keys[e.key.toLowerCase()]=true;
+
+if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key))
+e.preventDefault();
+});
+
+window.addEventListener("keyup",e=>{
+keys[e.key.toLowerCase()]=false;
+});
+
+const random=(a,b)=>Math.random()*(b-a)+a;
+const choose=a=>a[Math.floor(Math.random()*a.length)];
+
+
+// ==================================================
+// NPC PERSONALITY SYSTEM - DIALOG ABSURD
+// ==================================================
+
+const npcData=[
+
+{
+name:"Pak RT",
+job:"Ketua RT",
+rank:4,
+skin:"#d7a078",
+hair:"#30221b",
+shirt:"#ffffff",
+pants:"#303030",
+hat:"peci",
+accessory:"mustache",
+personality:"galak",
+dialogs:[
+"Sing ora bayar kas RT tak catet. Sing ora bayar utangku ojo dicatet.",
+"Warga dilarang ribut. Nek aku ribut, iki rapat resmi.",
+"Aku iki ketua RT, dudu tukang sulap. Duit kas kok ilang terus.",
+"Aturan anyar: sing duwe utang kudu pura-pura ora kenal aku.",
+"Rapat RT diwiwiti. Agenda pertama: ngentekke gorengan.",
+"Desa iki aman. Kecuali nek aku wis nyekel toa.",
+"Masalah warga tak tampung. Solusine tak pikirke taun ngarep.",
+"Sing parkir sembarangan tak tiliki. Motor sing ora duwe tak abaikan.",
+"WOI! Sing kentut pas rapat ojo meneng. Iki gas alam apa serangan kimia?",
+"Aku wis nggawe aturan, sing turu pas rapat kudu tanggung jawab ngorok.",
+"Warga tak jaluk guyub. Nek ora guyub, tak lem nganggo semen.",
+"Ana warga laporan pitik ilang. Tak jawab: ya goleki, aku dudu GPS pitik.",
+"Desa iki butuh pembangunan. Utamane pembangunan warung sing gorengane gratis.",
+"Aku rapat karo Pak Lurah telung jam. Hasilnya: awake dhewe kesel.",
+"Sing ora duwe KTP tak jaluk tenang. Sing ora duwe utang malah tak curigai.",
+"Pak, kowe kok mlaku-mlaku terus? Tak kira petugas sensus utang.",
+"Ronda wengi penting. Sing penting ana kopi, nek ora aku pindah profesi.",
+"Aku iki RT, tapi nek bojoku nesu statusku mudhun dadi warga binaan.",
+"Sing duwe masalah lapor. Sing duwe masalah karo aku, pura-pura ora kenal.",
+"Rapat RT sesuk. Aja lali nggawa masalahmu dhewe, konsumsi ora disediakke."
+]
+},
+
+{
+name:"Mbah Karto",
+job:"Sesepuh",
+rank:1,
+skin:"#ad7653",
+hair:"#eeeeee",
+shirt:"#777777",
+pants:"#514334",
+hat:"none",
+accessory:"mustache",
+personality:"bijaksana",
+dialogs:[
+"Le, nek uripmu angel, turu dhisik. Sapa ngerti masalahmu kesel banjur lunga.",
+"Mbiyen aku kuat, saiki nek jongkok kudu rapat karo dengkul.",
+"Urip iku kaya sandal. Nek ilang siji, rasane ora lengkap.",
+"Jangan terlalu mengejar dunia. Dunia iki malah ora gelem dioyak.",
+"Aku wis ngalami akeh perkara. Sing paling medeni yaiku rega sembako.",
+"Le, ojo ngapusi wong. Ngapusi awakmu dhewe wae wis cukup.",
+"Nek duwe masalah, sabar. Nek duwe utang, ndhelik.",
+"Umurku wis tuwa, tapi cicilan isih enom.",
+"Wingi aku gelut karo kursi. Aku lungguh, kursine malah ambruk. Sing kalah aku.",
+"Umurku 70, tapi pikiranku isih 17. Dengkulku sing ora setuju.",
+"Aku mau arep tuku gula, mulih nggawa panci. Iki pikun apa diskon?",
+"Le, ojo kakehan mikir. Otakmu kuwi ora nganggo oli, mengko macet.",
+"Aku wis tau ndelok setan. Setane malah njaluk utang rokok.",
+"Urip iku kudu santai. Nek kesusu, mengko malah kesandung masa depan.",
+"Mbiyen aku gagah. Saiki nek batuk, tangga padha nyiapke ambulans.",
+"Aku arep olahraga. Tapi kasurku ngajak diskusi, akhirnya kalah.",
+"Wong pinter kuwi akeh. Sing pinter pura-pura ora duwe utang luwih akeh.",
+"Le, nek atimu loro, tuku gorengan. Nek isih loro, tambah sambel.",
+"Aku ora ngerti teknologi. HP-ku nek disentuh malah tak usap nganggo minyak kayu putih.",
+"Nasihatku gratis. Nek ora manjur, ya lumrah. Aku dudu dokter."
+]
+},
+
+{
+name:"Cak Gembul",
+job:"Penjual Bakso",
+rank:2,
+skin:"#d6a178",
+hair:"#29201b",
+shirt:"#e84545",
+pants:"#333333",
+hat:"none",
+accessory:"none",
+personality:"cerewet",
+dialogs:[
+"Bakso iki enak. Nek ora enak berarti lidahmu durung lulus sekolah.",
+"Bakso siji limang ewu. Bonus kuah, minus masa depan.",
+"Sampeyan pesen bakso, aku sing bingung mikir utang.",
+"Bakso iki isine daging. Daging apa? Rahasia perusahaan.",
+"Mbok tuku bakso, aja mung nyawang. Aku iki dudu museum.",
+"Bakso panas, dompetmu luwih panas nek tuku akeh.",
+"Aku jualan bakso kanggo masa depan. Masa depan sing tak maksud bayar kontrakan.",
+"Wingi bakso tak tinggal sedhela, saiki dheweke wis adhem lan ora gelem ngomong.",
+"Bakso iki pedes. Nek lambemu mati rasa, berarti bakso iki sukses.",
+"Utang dhisik oleh, tapi nek mlayu tak kejar. Aku iki tukang bakso, dudu lembaga sosial.",
+"Wingi baksolku tak tinggal sedetik, ilang kabeh. Ketoke dimakan wong, dudu jin.",
+"Sapi saiki pinter, ngerti arep disembelih langsung pura-pura dadi asu.",
+"Mangan bakso kok utang terus, lambemu sugih tapi dompetmu yatim.",
+"Bakso kosong tak jual. Isine udara, tapi udara premium.",
+"Mas, bakso iki iso nggawe kowe bahagia. Minimal nganti mangkokmu kosong.",
+"Aku dodol bakso, dudu dodol solusi masalah rumah tangga.",
+"Bakso jumbo iki gedhe. Nek kowe ora kuat, aja nyalahke mangkok.",
+"Wingi ana pelanggan njaluk bakso rasa stroberi. Tak delok, wong iki butuh bantuan.",
+"Kuah tak tambah. Utangmu uga tak tambah, ben seimbang.",
+"Aku ora ngerti kenapa bakso rame. Mbokmenawa warga padha kesel mangan masalah."
+]
+},
+
+{
+name:"Joko",
+job:"Pengangguran",
+rank:0,
+skin:"#bb805d",
+hair:"#221d19",
+shirt:"#6b8fbb",
+pants:"#555555",
+hat:"none",
+accessory:"none",
+personality:"pemalas",
+dialogs:[
+"Aku ora males, aku mung lagi ngirit tenaga kanggo masa depan.",
+"Lowongan kerja akeh. Sing ora akeh kuwi semangatku.",
+"Jam wolu tangi, jam sanga turu maneh. Iki namane kerja shift.",
+"Aku arep golek kerja. Nanging kerjane golek kerja iki kesel.",
+"Lamaran kerjaku ditolak. Mbokmenawa perusahaan ora siap karo bakatku.",
+"Aku wis produktif dina iki. Wis mikir arep produktif.",
+"Pengangguran iku dudu pilihan. Tapi turu iki pilihan pribadi.",
+"Pak RT takon aku kerja apa. Aku jawab kerja keras nglawan rasa ngantuk.",
+"Aku iki dudu pengangguran, cok. Aku freelancer, tapi klienku durung lahir.",
+"Wingi aku nglamar kerja, ditolak. Mbokmenawa HRD-ne iri karo potensiku sing ora ketok.",
+"Wong tuwaku ngomong aku kudu sukses. Lha modal wae dikekek, aku disuruh sukses nganggo napas?",
+"Nek ana lowongan turu dibayar, aku siap lembur 24 jam.",
+"Aku arep kerja, tapi pas ndelok gaji langsung males. Iki salah perusahaan apa aku sing goblok?",
+"CV-ku apik. Pengalaman akeh. Pengalaman nganggur maksude.",
+"Aku ora males, aku mung alergi karo kegiatan sing ora menghasilkan duit.",
+"Kerja iku penting. Tapi turu luwih penting kanggo kesehatan mental.",
+"Yen ditakoni skill, aku iso turu tanpa alarm.",
+"Motivasiku kerja wis teka. Nanging dheweke mung mampir, ora nginep.",
+"Aku wis nggawe jadwal produktif. Jadwal turu, jadwal mangan, jadwal bingung.",
+"Bos, nek kowe duwe lowongan, kabari. Tapi aja nganti kudu tangi esuk."
+]
+},
+
+{
+name:"Bu Siti",
+job:"Pedagang",
+rank:3,
+skin:"#d4a07b",
+hair:"#30201b",
+shirt:"#b84f92",
+pants:"#553f36",
+hat:"hijab",
+accessory:"none",
+personality:"judes",
+dialogs:[
+"Nek tuku ojo nawar terus. Regane murah, sing larang kuwi kesabaranku.",
+"Utang boleh, tapi nek ditagih aja pura-pura dadi patung.",
+"Anak saiki pinter kabeh. Pinter ngilang nek disuruh.",
+"Aku dodol sayur. Sayure seger, pembelinya akeh sing ora seger.",
+"Mas, nek mung nyawang dagangan, bayar tiket masuk sekalian.",
+"Aku ora galak. Aku mung ngomong nganggo volume ekonomi.",
+"Pasar rame, dompet sepi. Iki hubungan sing ora sehat.",
+"Sing tuku akeh tak senengi. Sing utang akeh tak apal pasuryane.",
+"Mas, sayurku seger. Nek kowe, ketoke wis telung dina ora kena matahari.",
+"Diskon oleh, tapi ojo nganti regane dadi amal.",
+"Wingi ana wong nawar tomat nganti setengah harga. Tak takoni, arep tuku apa arep ngadopsi?",
+"Aku dodol sayur, tapi pelanggan malah curhat masalah bojone. Aku iki pasar apa psikolog?",
+"Sing utang nang aku wis akeh. Nek dikumpulke iso dadi grup boyband.",
+"Mas, ojo nyekel kabeh sayur. Iki dagangan, dudu koleksi Pokemon.",
+"Aku wis tangi jam telu. Kowe jam telu sore lagi golek sarapan.",
+"Sayur bayem iki iso nggawe sehat. Nek masalahmu, bayem ora sanggup.",
+"Aku ora seneng wong ngutang. Tapi nek wong kuwi ganteng, tak pikir sek.",
+"Wingi aku dodol lombok. Sing tuku malah nesu merga pedes. Lha terus lombok kudu piye?",
+"Regane murah, kualitas apik. Nek kowe ora tuku, aku tak tuku dhewe.",
+"Mas, nek dompetmu kosong, ojo ndelok daganganku nganggo tatapan sedih."
+]
+},
+
+{
+name:"Mas Udin",
+job:"Tukang Kayu",
+rank:2,
+skin:"#bd835d",
+hair:"#28211d",
+shirt:"#a36a38",
+pants:"#343434",
+hat:"cap",
+accessory:"none",
+personality:"santai",
+dialogs:[
+"Kayu iki tak potong, utangku malah tambah dawa.",
+"Aku tukang kayu, dudu tukang ngilang. Nanging nek ditagih aku iso loro-lorone.",
+"Meja iki kuat. Ora kaya janjimu wingi.",
+"Nek omahmu rusak, panggil aku. Nek atimu rusak, aku ora duwe lem.",
+"Aku kerja nganggo tangan. Nanging pikiranku wis resign.",
+"Kayu atos wae iso dipotong. Utangku ora iso.",
+"Tak gawe kursi, ben kowe iso lungguh mikir utangmu.",
+"Aku nggawe lemari. Muga-muga masalahku iso tak lebokke kono.",
+"Wingi aku motong kayu, malah tanganku sing protes. Kayune santai.",
+"Meja iki iso nampung 10 wong. Nek masalahmu, iso nampung sak desa.",
+"Aku tukang kayu, nek kowe tukang ngapusi, ayo kolaborasi.",
+"Kayu iki tak amplas. Rai kowe uga butuh, kasar banget.",
+"Aku nggawe pintu. Tapi masalahku ora duwe pintu metu.",
+"Pak, nek pengin kursi, pesen. Nek pengin nasihat, tak kirimi kayu.",
+"Jaman saiki wong tuku furniture online. Pas teka, sing teka malah rasa kecewa.",
+"Aku arep nggawe lemari, tapi kayune kurang. Masalahku malah kebanyakan.",
+"Kayu jati larang. Kayu biasa murah. Kayu utang malah ora ana sing gelem.",
+"Meja iki tak gawe nganggo cinta. Cintaku marang duit.",
+"Tak gawe dipan. Ben kowe iso turu, ora mikir urip sing mumet.",
+"Yen omahmu butuh perbaikan, aku siap. Nek uripmu, coba konsultasi karo Pak RT."
+]
+},
+
+{
+name:"Mbak Rina",
+job:"Guru",
+rank:3,
+skin:"#e2b28b",
+hair:"#39231d",
+shirt:"#ff8b68",
+pants:"#4d4160",
+hat:"none",
+accessory:"glasses",
+personality:"pintar",
+dialogs:[
+"Nilaimu apik, tapi nek ditakoni utangmu kok luwih akeh.",
+"Anak-anak saiki pinter matematika, nanging ora pinter nyimpen dhuwit.",
+"PR tak kasih sepuluh. Sing ngeluh rong puluh.",
+"Guru iku kudu sabar. Tapi nek murid mangan kapur, aku bingung.",
+"Aku ngajari perkalian. Warga malah ngajari perkalian utang.",
+"Sing penting pendidikan. Nek ora sekolah, mengko dadi ketua RT.",
+"Aku takon murid: apa cita-citamu? Dheweke jawab: bebas saka cicilan.",
+"Kelas iki rame. Nanging sing paling rame kuwi pikiranku.",
+"Wingi muridku takon, Bu, kenapa bumi muter? Tak jawab, mungkin mumet ndelok warga.",
+"Ana murid ora nggawa buku. Tapi nggawa masalah keluarga telung generasi.",
+"Matematika kuwi gampang. Sing angel yaiku ngitung duit nganti akhir bulan.",
+"Aku ngajari disiplin. Muridku malah ngajari aku cara bolos.",
+"Anak saiki kreatif. PR ora dikerjakke, tapi alesane nganti nggawe novel.",
+"Pak, nek kowe sekolah maneh, mungkin iso dadi murid teladan. Teladan ngantuk.",
+"Aku guru, kudu pinter. Tapi nek ditakoni harga beras, aku langsung googling.",
+"Nilai nol ora masalah. Sing masalah nek bocah njaluk nilai nol tapi pengin juara.",
+"Wingi muridku nggambar sapi nganggo sayap. Tak takoni, jawabane sapi lagi healing.",
+"Aku wis nggawe soal gampang. Murid malah njaluk bantuan dukun.",
+"Bel sekolah muni, murid langsung ilang. Kaya utang sing ditagih.",
+"Ilmu iku penting. Tapi nek ilmu ora dipakai, dadi pajangan otak."
+]
+},
+
+{
+name:"Pak Paiman",
+job:"Petani",
+rank:1,
+skin:"#9e6949",
+hair:"#27211b",
+shirt:"#548a46",
+pants:"#58432c",
+hat:"caping",
+accessory:"mustache",
+personality:"petani",
+dialogs:[
+"Pariku tak sirami. Utangku tak sirami nganggo kringet.",
+"Panen durung teka, tagihan wis teka nganggo motor.",
+"Yen pari iso ngomong, mesthi dheweke njaluk resign.",
+"Aku nandur pari, nanging sing tuwuh malah rasa kuwatir.",
+"Cuaca apik, sawah apik, dompetku ora apik.",
+"Wedhusku mangan suket. Aku mangan janji pemerintah.",
+"Panen iki muga-muga apik. Nek ora, aku dadi petani meme.",
+"Pari iki tak rawat luwih apik tinimbang awakmu sing ora tau adus.",
+"Wingi aku nandur jagung, saiki tuwuh masalah keluarga.",
+"Pari iki sehat. Aku sing ora sehat nek ndelok rega pupuk.",
+"Aku nyiram sawah nganggo banyu. Nek nganggo kopi, mungkin parine melek.",
+"Tikus sawah wis tak ajak rapat. Dheweke njaluk THR.",
+"Panen gagal ora masalah. Sing penting story Instagramku sukses.",
+"Aku kerja neng sawah, tapi pikiran malah neng tagihan listrik.",
+"Petani kuwi pahlawan. Tapi nek mangan, tetep bayar nang warung.",
+"Aku nandur lombok. Sing tuwuh malah rasa nesu.",
+"Wingi sawahku kecipratan motor. Iki petani apa arena balap?",
+"Pari iki tak ajari sabar. Dheweke malah tuwuh luwih cepet timbang aku.",
+"Aku arep panen. Tapi tanggaku wis panen gosip.",
+"Pak, nek pengin kerja, melu aku. Tapi ojo mung foto-foto nang sawah."
+]
+},
+
+{
+name:"Mbah Dul",
+job:"Tukang Ramal",
+rank:0,
+skin:"#b77c57",
+hair:"#eeeeee",
+shirt:"#663e7a",
+pants:"#40332e",
+hat:"none",
+accessory:"mustache",
+personality:"mistis",
+dialogs:[
+"Aku iso ndelok masa depan. Sesuk kowe isih duwe utang.",
+"Lintang ngomong, dompetmu bakal kosong. Ora perlu ramalan, wis ketok.",
+"Aku weruh jodhomu. Dheweke lagi nyawang saldo rekeningmu.",
+"Sesuk bakal ana rejeki. Nanging aku ora ngerti rejeki sapa.",
+"Roh leluhurmu ngomong supaya kowe adus.",
+"Aku ramal, nek kowe mlaku terus bakal tekan omah.",
+"Aura-mu apik. Nanging bau sikilmu luwih dominan.",
+"Jimat iki kuat. Bisa nglindungi saka maling, ora saka cicilan.",
+"Aku iki dukun, tapi masalahku dewe ora iso tak santet. Mbokmenawa santete lagi cuti.",
+"Ana jin nang omahmu. Tapi jine malah sambat, katanya kowe luwih medeni.",
+"Aku weruh masa depanmu peteng. Oh, ternyata lampuku mati.",
+"Jimat iki iso ngusir setan. Nek ngusir mantan, beda paket.",
+"Wingi aku nyantet wong, tapi salah alamat. Sing kena malah tukang paket.",
+"Aku ngobrol karo jin wingi. Jine tak takoni kerja, malah njaluk BPJS.",
+"Roh mau ngomong kowe kudu adus. Roh wae nganti sambat ambumu.",
+"Aku iso ngilangke masalah. Carane? Tak tinggal lunga.",
+"Ramalanmu apik. Nanging nek kowe ora kerja, ramalan mung dadi wallpaper.",
+"Aku weruh angka 7. Mungkin nomer togel, mungkin tanggal kadaluwarsa jamu.",
+"Jin kuwi ora wedi karo aku. Dheweke wedi karo tagihan listrik.",
+"Tak delok masa depanmu. Kowe bakal ngeluh maneh. Iki ramalan paling akurat."
+]
+},
+
+{
+name:"Pak Heru",
+job:"Montir",
+rank:2,
+skin:"#b67b55",
+hair:"#2a241f",
+shirt:"#3483b5",
+pants:"#393939",
+hat:"cap",
+accessory:"none",
+personality:"teknisi",
+dialogs:[
+"Motor rusak gampang dibenerke. Wong sing ora gelem bayar angel.",
+"Mesinmu bunyi, dompetku luwih bunyi.",
+"Sparepart asli larang. Sparepart palsu murah, tapi doa luwih murah.",
+"Aku montir, dudu dukun. Nek motormu kesurupan, bayar biaya tambahan.",
+"Motor iki tak servis. Nek atimu, servis dhewe.",
+"Sing penting oli. Nek uripmu, sing penting sabar.",
+"Motor mogok iku biasa. Sing ora biasa pelanggan ilang pas bayar.",
+"Aku ngerti mesin. Nanging aku ora ngerti kenapa gajiku entek.",
+"Wingi motor tak benerke, saiki sing rusak malah pager omahku.",
+"Mesin iki panas. Aku luwih panas nek pelanggan takon, gratis ora?",
+"Karburator iso dibersihke. Pikiranmu sing kotor, coba adus.",
+"Motor kowe brebet. Mungkin dheweke kesel dadi kendaraan wong miskin.",
+"Aku montir. Nek motor ora iso urip, tak uripke. Nek kowe, tak tinggal.",
+"Sparepart larang, tenaga murah. Iki ekonomi apa prank?",
+"Motor iki suarane kaya wong ngorok. Nek kowe, luwih parah.",
+"Aku wis ndandani 10 motor dina iki. Tanganku njaluk pensiun.",
+"Nek motor rusak pas udan, biasane pelanggan malah nyalahke aku.",
+"Pak, motormu butuh servis. Dompetmu butuh terapi.",
+"Mesin iki iso mlaku maneh. Tapi nek bensin kosong, ya dorong.",
+"Yen motormu apik, ojo lali bayar. Mekanik uga butuh mangan."
+]
+},
+
+{
+name:"Mas Karyo",
+job:"Juragan",
+rank:4,
+skin:"#e1b28d",
+hair:"#2b211c",
+shirt:"#e9e4dc",
+pants:"#333a4b",
+hat:"none",
+accessory:"glasses",
+personality:"sombong",
+dialogs:[
+"Mbiyen aku kere, saiki wis sugih. Sugih pengalaman ngutang.",
+"Bisnisku berkembang. Rambutku sing mundur.",
+"Aku duwe akeh properti. Salah sijine yaiku masalah.",
+"Uang ora iso tuku kebahagiaan. Tapi iso tuku bakso.",
+"Investasi paling apik yaiku turu. Ora ana risiko tangi telat.",
+"Aku juragan, tapi bojoku isih nyuruh ngumbah piring.",
+"Mobilku mewah. Nanging aku isih bingung parkir.",
+"Yen pengin sukses, kerja keras. Nek ora sukses, berarti kurang keras.",
+"Aku sugih, tapi isih wedi ndelok notifikasi bank.",
+"Bisnisku akeh. Sing paling sukses bisnis ngeluh.",
+"Aku duwe tanah akeh. Nanging nek disuruh nandur, aku bingung.",
+"Mobilku apik, tapi nek macet aku tetep dadi wong biasa.",
+"Juragan kuwi kudu tampil mewah. Makane aku tuku sandal anyar.",
+"Uangku akeh. Tapi pikiranku isih mikir diskon Indomaret.",
+"Aku wis investasi. Wingi tuku gorengan, ternyata regane munggah.",
+"Pak, nek pengin sukses, ojo nyerah. Tapi nek gagal, ojo nyalahke aku.",
+"Aku duwe karyawan 20. Sing paling rajin malah tukang parkir.",
+"Bisnisku berkembang pesat. Utangku uga berkembang pesat.",
+"Aku iki juragan, tapi nek bojoku ngomong, statusku mudhun dadi buruh harian.",
+"Sing penting usaha. Nek usaha gagal, coba usaha liyane."
+]
+},
+
+{
+name:"Joni",
+job:"Pemancing",
+rank:1,
+skin:"#ca956c",
+hair:"#211d1a",
+shirt:"#4e9bb0",
+pants:"#454545",
+hat:"cap",
+accessory:"none",
+personality:"bohong",
+dialogs:[
+"Aku mau entuk iwak sak gedhene kulkas. Kulkase sing cilik.",
+"Iwak ora nyaut, mbokmenawa ngerti saldo rekeningku.",
+"Aku mancing limang jam. Entuk sandal, tapi sandale ora nduwe pasangan.",
+"Tak ceritani iwak gedhe, tapi sing percaya mung awakku dhewe.",
+"Iwak iki pinter. Dheweke ngerti nek aku ora duwe umpan.",
+"Manjing wingi aku entuk iwak. Nanging pas digawa mulih, iwake mlumpat bayar pajak.",
+"Mancing iku sabar. Sabar nunggu, sabar ora entuk.",
+"Sing penting mancing. Iwak mung bonus, sandal iku investasi.",
+"Wingi aku entuk iwak 20 kilo. Pas ditimbang, ternyata 20 kilo masalah.",
+"Aku mancing nganggo umpan cacing. Cacingku malah ngajak negosiasi.",
+"Iwak nang danau iki pinter kabeh. Mbokmenawa wis lulus kuliah.",
+"Aku mau entuk iwak, tapi iwake tak balekke. Dheweke nangis, aku melu.",
+"Mancing kuwi olahraga. Olahraga ngentekke wektu lan kesabaran.",
+"Joran iki larang. Tapi iwake ora ngerti merek, goblok.",
+"Aku wis mancing saka esuk. Sing entuk hasil malah tukang bakso.",
+"Pak, nek kowe entuk iwak, ojo sombong. Iwakmu mungkin lagi apes.",
+"Wingi aku mancing nang kolam. Entuk sandal, terus tak mancing maneh.",
+"Iwak gedhe wis tak delok. Nanging pas tak tarik, jebul ban motor.",
+"Aku ora tau kalah karo iwak. Iwak sing ora tau gelem tanding.",
+"Nek mancing ora entuk, ya wis. Sing penting ora entuk masalah."
+]
+},
+
+{
+name:"Bu Tini",
+job:"Tukang Jamu",
+rank:2,
+skin:"#d7a17d",
+hair:"#39241d",
+shirt:"#45a56b",
+pants:"#493c35",
+hat:"hijab",
+accessory:"none",
+personality:"ramah",
+dialogs:[
+"Jamu iki pait. Nanging utangmu luwih pait.",
+"Ngombe jamu ben sehat. Nek sehat, iso kerja bayar utang.",
+"Jamu kuat iki kanggo awak. Nek mentalmu, butuh liburan.",
+"Aku dodol jamu, dudu dodol harapan.",
+"Mas, awakmu kurang sehat. Kurang turu, kurang dhuwit, kurang mandi.",
+"Jamu iki resep turun-temurun. Turun-temurun nganti utangku melu.",
+"Yen kesel, ngombe jamu. Yen kesel urip, turu dhisik.",
+"Jamu iki pahit, tapi masa depanmu ora kudu pahit.",
+"Wingi ana pelanggan ngombe jamu, terus joget. Ketoke jamune utawa pikirane.",
+"Jamu iki iso nggawe awak sehat. Nek dompetmu, tak kasih doa.",
+"Mas, kowe katon pucet. Apa kurang mangan utawa kurang disayang?",
+"Aku dodol jamu, tapi nek pelanggan curhat aku malah dadi konselor.",
+"Jamu iki pait, tapi nek gratis mesthi kowe ngombe rong botol.",
+"Wong saiki pengin sehat instan. Jamu tak omongi, malah njaluk WiFi.",
+"Aku duwe jamu kanggo masuk angin. Nek masuk masalah, durung ana.",
+"Jamu kuat iki cocok kanggo wong sing kesel kerja. Nek pengangguran, ngombe banyu wae.",
+"Mas, ojo ngombe jamu akeh-akeh. Mengko malah dadi superhero.",
+"Jamu iki alami. Sing ora alami kuwi tagihanmu.",
+"Aku wis nggawe jamu saka esuk. Tanganku wangi, pelanggan malah mambu bensin.",
+"Ngombe jamu ben sehat. Nek ora sehat, berarti kurang olahraga."
+]
+},
+
+{
+name:"Cak Slamet",
+job:"Tukang Ojek",
+rank:2,
+skin:"#ba805c",
+hair:"#29211b",
+shirt:"#dfbd3c",
+pants:"#3a3a3a",
+hat:"helmet",
+accessory:"none",
+personality:"ceplas-ceplos",
+dialogs:[
+"Arep diantar? Bensinmu bayar, emosiku gratis.",
+"Penumpang takon cepet. Dalane takon dhewe.",
+"Aku ojek, dudu pesawat. Nek kesusu, mlayua.",
+"Helmku aman. Rambutmu ora tak jamin.",
+"Aku wis nganter akeh wong. Tapi durung tau nganter utang menyang lunas.",
+"Jalanan macet, pikiranku luwih macet.",
+"Tarif murah, keluhan pelanggan larang.",
+"Yen arep numpak, cepet. Aku lagi ngirit wektu kanggo turu.",
+"Mas, nek pengin cepet, numpak roket. Aku mung duwe motor.",
+"Wingi penumpang takon jarak. Tak jawab: adoh saka mantanmu.",
+"Aku ojek, tapi nek kowe ora duwe duit, tak antar menyang omah rasa isin.",
+"Helmku bau. Tapi luwih wangi timbang knalpotmu.",
+"Motor iki wis tuwa, tapi semangatku luwih tuwa.",
+"Penumpang ngomong, Pak pelan-pelan. Aku jawab, iki motor apa siput?",
+"Aku wis nganter wong 50. Sing paling angel malah nganter pikiran dhewe.",
+"Mas, nek arep bonceng, ojo nggawa masalah telung koper.",
+"Aku ngojek nganti wengi. Sing tak entuk malah nyamuk lan rasa capek.",
+"Tarif ojek murah. Tapi nek kowe nggawa kulkas, tak itung ekspedisi.",
+"Aku wis ngerti kabeh dalan. Tapi nek kowe nyuruh muter, aku takon kenapa.",
+"Pak, nek kowe arep mlaku, ojo nyebrang kaya NPC rusak."
+]
+},
+
+{
+name:"Pak Bambang",
+job:"Satpam",
+rank:2,
+skin:"#b98361",
+hair:"#29221d",
+shirt:"#354d84",
+pants:"#282d39",
+hat:"cap",
+accessory:"mustache",
+personality:"tegas",
+dialogs:[
+"Mandeg! KTP-mu endi? KTP utang uga oleh.",
+"Desa iki aman. Aku wis ngawasi saka pos, sambil turu.",
+"Sing liwat kudu sopan. Sing utang kudu luwih sopan.",
+"Aku satpam, tugas njaga keamanan. Nek keamanan dompetku, ora iso.",
+"Awas maling! Eh, jebule aku kelalen nyimpen sandal.",
+"Sing mencurigakan tak awasi. Utamane wong sing nggawa gorengan.",
+"Pos ronda iki strategis. Iso ngawasi warga lan warung.",
+"Aku jaga wengi. Nanging nek ngantuk, keamanan tak serahke marang kucing.",
+"Wingi aku patroli, nemu wong turu. Jebul aku dhewe.",
+"Aku njaga desa. Tapi nek desa iki ilang, aku ora ngerti lapor ngendi.",
+"Sing liwat pos kudu salam. Nek ora, tak kira maling gorengan.",
+"Aku wis latihan bela diri. Tapi nek nyamuk, aku kalah.",
+"Pak, kowe kok mlaku-mlaku? Tak kira lagi nyoba kabur saka pajak.",
+"Pos ronda iki nyaman. Kurang kasur, kulkas, lan gaji.",
+"Aku satpam profesional. Nek turu, tetep ngawasi nganggo kuping.",
+"Wingi ana maling. Tak kejar, ternyata wong golek sandal.",
+"Aku jaga keamanan. Tapi nek keamanan finansial, aku butuh bantuan.",
+"Sing parkir sembarangan tak tiliki. Nek parkir nang sawah, tak pasrah.",
+"Aku wis ngawasi 3 jam. Sing tak delok mung kucing kawin.",
+"Desa iki aman. Nek ora aman, aku tak pura-pura ora ngerti."
+]
+},
+
+{
+name:"Mbak Wati",
+job:"Penjahit",
+rank:3,
+skin:"#e1ae88",
+hair:"#35231e",
+shirt:"#bd70d1",
+pants:"#493b52",
+hat:"none",
+accessory:"none",
+personality:"kreatif",
+dialogs:[
+"Celononemu tak jahit, tapi masa depanmu ora iso tak jahit.",
+"Klambi sobek gampang dibenerke. Janji sobek angel.",
+"Aku jahit klambi. Nek jahit hubungan, kudu nganggo benang sabar.",
+"Ukuran klambi iso tak ukur. Ukuran utangmu ora iso.",
+"Fashion desa iki maju. Sing mundur mung saldo.",
+"Klambi anyar nggawe pede. Tapi nek ora mandi, tetep kalah.",
+"Benangku entek. Kesabaranku uga meh entek.",
+"Aku iso nggawe klambi sultan, tapi pelanggan kere tetep tak layani.",
+"Wingi aku jahit klambi, pelanggan malah njaluk ditambah sayap. Iki fashion apa cosplay?",
+"Aku nggawe celana, tapi nek kowe ora duwe duit, tak jahit nganggo doa.",
+"Klambi iki apik. Nek kowe nganggo, minimal katon kaya wong duwe rencana.",
+"Aku jahit seragam sekolah. Muridku malah njaluk seragam pengangguran.",
+"Benang iki tipis. Tapi nek ditarik, luwih kuat timbang hubunganmu.",
+"Mas, nek celononemu bolong, ojo malu. Sing malu kuwi nek bolong tapi ora bayar.",
+"Aku penjahit, dudu tukang sulap. Klambi gedhe ora iso dadi duit.",
+"Wingi pelanggan njaluk klambi transparan. Tak jawab, tuku kaca wae.",
+"Aku wis jahit 10 klambi. Tanganku wis pengin pindah profesi.",
+"Fashion iku seni. Tapi nek kowe nganggo sandal beda warna, kuwi musibah.",
+"Klambi anyar ora nggawe kowe dadi sugih. Tapi paling ora katon rapi pas ngutang.",
+"Mas, nek pengin klambi apik, bayar. Nek pengin gratis, dadi mannequin."
+]
+},
+
+{
+name:"Mbah Bejo",
+job:"Tukang Kebun",
+rank:1,
+skin:"#b47c5b",
+hair:"#f0eeee",
+shirt:"#76984e",
+pants:"#493d31",
+hat:"caping",
+accessory:"mustache",
+personality:"santai",
+dialogs:[
+"Tanaman kudu sabar. Kaya aku nunggu anakku mbayar utang.",
+"Sing nandur bakal panen. Sing ngutang bakal ditagih.",
+"Godhong iki sehat. Aku sing ora sehat nek ndelok tagihan.",
+"Aku nyiram tanduran, tapi tanduran ora pernah nyiram aku.",
+"Rumput iki tak potong. Rumput tanggane malah luwih apik.",
+"Aja nginjak tanduran. Nek nginjak utang, ora masalah.",
+"Pak, iki kebon. Dudu tempat ngeluh. Tapi aku melu ngeluh.",
+"Bibit apik butuh perawatan. Bocah apik butuh jajan.",
+"Wingi aku nandur kembang, saiki tuwuh malah sandal.",
+"Kebonku subur. Tapi nek kowe nyolong lombok, tak kejar nganggo cangkul.",
+"Aku nyiram tanduran nganggo banyu. Nek nganggo kopi, tanduran malah lembur.",
+"Rumput iki tak potong. Sing ora tak potong mung rambutku.",
+"Pak, nek kowe pengin tanduran sehat, ojo diparingi omongan motivasi.",
+"Aku wis nandur 20 wit. Sing tuwuh malah rasa kesel.",
+"Kebon iki ayem. Ora kaya grup WhatsApp warga.",
+"Godhong tiba iku biasa. Nek duit tiba, tak pungut.",
+"Aku tukang kebon, tapi nek nandur duit, durung tau panen.",
+"Wingi kembangku mekar. Aku malah nangis, merga tagihan.",
+"Tanduran iki butuh pupuk. Nek kowe, butuh kerja.",
+"Pak, ojo ngrusak kebon. Nek pengin rusak, rusakna jadwal turumu."
+]
+},
+
+{
+name:"Dimas",
+job:"Anak Gaul",
+rank:3,
+skin:"#d3a17c",
+hair:"#251d19",
+shirt:"#56a4e8",
+pants:"#343b4a",
+hat:"none",
+accessory:"glasses",
+personality:"sok pintar",
+dialogs:[
+"Bro, aku wis ngerti kabeh. Nanging nek ditakoni dosen, aku loading.",
+"Investasi crypto? Aku investasi turu.",
+"Aku iki anak muda produktif. Produktif nggawe alasan.",
+"WiFi mati, aku langsung ngerti rasane wong jaman purba.",
+"Followers akeh, duit ora akeh. Iki namane ketimpangan sosial.",
+"Aku nggawe konten. Kontenku yaiku nyawang konten wong.",
+"HP-ku canggih. Sing nggunakake isih bingung.",
+"Bro, hidup itu keras. Makanya aku milih rebahan nganggo kasur empuk.",
+"Bro, aku wis upgrade HP. Tapi otakku isih versi trial.",
+"Aku nggawe konten 4K. Isine mung aku mangan mi.",
+"Followersku akeh, tapi nek utang, sing nge-like mung ibuku.",
+"WiFi desa iki lemot. Aku nganti mikir nganggo data seluler.",
+"Aku anak gaul. Tapi nek disuruh ngomong karo cewek, langsung dadi NPC.",
+"Bro, hidup itu seperti charger. Nek ilang, panik.",
+"Aku wis belajar investasi. Saiki investasi paling apik tuku gorengan.",
+"HP-ku panas. Mbokmenawa dheweke kesel ndelok aku.",
+"Aku pengin viral. Tapi nek viral merga tiba, aku ora gelem.",
+"Bro, aku iki influencer. Influence-ku mung ngajak wong turu.",
+"Kontenku sepi. Mbokmenawa warga desa durung siap karo seni.",
+"Aku wis nggawe vlog. Isine 10 menit aku bingung arep ngomong apa."
+]
+},
+
+{
+name:"Pak Giman",
+job:"Tukang Bangunan",
+rank:2,
+skin:"#b67b59",
+hair:"#2a201b",
+shirt:"#e6a336",
+pants:"#454545",
+hat:"helmet",
+accessory:"none",
+personality:"pekerja keras",
+dialogs:[
+"Bangunan iki kuat. Nek gaji telat, semangatku sing roboh.",
+"Aku mbangun omah, tapi durung mampu mbangun masa depan.",
+"Semen siji sak, utangku sepuluh sak.",
+"Kerja panas-panasan. Sing adhem mung janji mandor.",
+"Bangunan kudu lurus. Uripku malah mlengkung.",
+"Aku tukang bangunan, dudu tukang sulap. Duit ora iso tak gawe akeh.",
+"Yen tembok retak, tak benerke. Yen dompet retak, tak pasrahke.",
+"Mandor ngomong lembur. Aku ngomong: bayaran dhisik, Pak.",
+"Wingi aku masang bata, malah bata sing masang aku. Tangan iki wis kesel.",
+"Aku mbangun omah gedhe. Sing nduwe malah ora tau nyapa.",
+"Semen iki kuat. Tapi nek kena banyu, malah dadi lumpur.",
+"Aku kerja nganti sore. Nek sore, pikiranku malah pengin libur.",
+"Pak, nek pengin mbangun omah, duitmu siapna. Nek mung modal semangat, tak bangun tenda.",
+"Aku tukang bangunan. Nek kowe tukang ngeluh, ayo kerja bareng.",
+"Wingi mandor ngomong cepet. Aku jawab, semen iki dudu mie instan.",
+"Bangunan iki apik. Tapi nek sing duwe ora bayar, tak tambahi tembok.",
+"Aku mbangun tembok, tapi masalahku malah nembus.",
+"Kerja keras iku penting. Tapi nek gaji telat, kerja keras dadi kerja ikhlas.",
+"Aku wis ngangkat semen 100 sak. Saiki aku pengin ngangkat gaji.",
+"Pak, nek kowe arep kerja, ojo mung ndelok. Semen ora iso dipindah nganggo tatapan."
+]
+},
+
+{
+name:"Bu Lurah",
+job:"Lurah",
+rank:5,
+skin:"#e0b18b",
+hair:"#39261d",
+shirt:"#8a4fbe",
+pants:"#393344",
+hat:"none",
+accessory:"glasses",
+personality:"berwibawa",
+dialogs:[
+"Desa iki maju. Maju menyang ngendi, aku durung rapat.",
+"Program desa akeh. Sing paling sukses program mangan gratis.",
+"Rakyat kudu sejahtera. Aku uga rakyat, mula aku kudu sejahtera.",
+"Anggaran desa transparan. Transparan nganti ora ketok.",
+"Pelayanan warga buka jam wolu. Nek aku teka jam sepuluh, tetep pelayanan.",
+"Aku lurah. Nek masalahmu ora selesai, berarti kurang rapat.",
+"Desa iki punya potensi. Potensi kanggo dadi viral.",
+"Rapat desa penting. Utamane nek ana konsumsi.",
+"Aku wis nggawe program kebersihan. Sing ora resik tak suruh ngresiki pikirane.",
+"Desa iki bakal maju. Nek ora maju, tak dorong nganggo excavator.",
+"Aku wis nggawe aturan, warga kudu seneng. Nek ora seneng, tak evaluasi.",
+"Anggaran desa ilang Rp500 ewu. Ora ilang, mung pindah dimensi.",
+"Aku lurah, tapi nek listrik mati, aku uga bingung.",
+"Rakyat butuh pelayanan. Aku butuh kopi. Kita padha butuh.",
+"Wingi rapat nganti 4 jam. Hasilnya: kabeh pengin mulih.",
+"Program anyar: warga sehat. Carane? Ora ana sing ngerti.",
+"Aku wis nggawe taman. Sing paling akeh nongkrong malah wedhus.",
+"Desa iki aman, tentrem, lan rada nggatheli.",
+"Aku pemimpin. Nek bingung, aku tetep mlaku. Ben sing ngetutke tambah bingung.",
+"Rapat desa sesuk. Aja lali nggawa masalah, konsumsi ora dijamin."
+]
+},
+
+{
+name:"Pak Sastro",
+job:"Tukang Sol Sepatu",
+rank:1,
+skin:"#a96e4e",
+hair:"#eeeeee",
+shirt:"#8b6649",
+pants:"#34302b",
+hat:"none",
+accessory:"mustache",
+personality:"ngelantur",
+dialogs:[
+"Sandalmu rusak? Tak sol. Dompetmu rusak? Ora iso.",
+"Aku ndandani sepatu. Tapi ora iso ndandani langkahmu sing salah.",
+"Sepatu iki wis mlaku adoh. Dompetmu durung tau mlaku menyang kas RT.",
+"Yen sepatu bolong, tak benerke. Nek atimu bolong, tuku bakso.",
+"Sol sepatu kuat. Nek janji, kudu luwih kuat.",
+"Aku tukang sol. Dudu tukang nyolot, tapi nek ditagih aku iso.",
+"Sepatu siji ilang, berarti sikilmu kudu gantian.",
+"Sepatu anyar ora njamin urip anyar. Tapi paling ora sikilmu wangi.",
+"Wingi aku sol sepatu, malah sandal sing njaluk diservis. Iki pelanggan apa barang?",
+"Sepatu iki wis 10 taun. Sing nduwe malah luwih tuwa timbang sepatune.",
+"Aku iso ndandani sepatu, tapi nek kowe mlaku menyang arah salah, tak pasrahke.",
+"Solku kuat. Nek kowe nginjak utang, ora kuat.",
+"Pak, sepatu iki bolong. Kowe nek bolong dompet, aja tak jahit.",
+"Aku tukang sol, saben dina ngadhepi sikil. Kadang aku pengin pindah profesi dadi tukang rambut.",
+"Wingi pelanggan nggawa sepatu, njaluk disol nganggo emas. Tak jawab, tuku emas wae.",
+"Sepatu iki murah, tapi nek mlaku adoh, iso nganter kowe menyang masalah.",
+"Aku wis ndandani sepatu 20 pasang. Sing rusak malah pinggangku.",
+"Pak, nek sepatumu ilang, ojo panik. Mungkin sepatumu lagi healing.",
+"Aku sol sepatu, dudu sol masalah. Nek masalahmu akeh, tuku buku.",
+"Sepatu anyar nggawe pede. Tapi nek kowe ora adus, ora ana gunane."
+]
+},
+
+{
+name:"Mbah Joyo",
+job:"Pengangguran Profesional",
+rank:0,
+skin:"#bb805c",
+hair:"#e4dfd9",
+shirt:"#ba5e53",
+pants:"#574334",
+hat:"none",
+accessory:"mustache",
+personality:"pemalas",
+dialogs:[
+"Aku wis nganggur suwene. Pengalaman kerjaku malah ilang saka CV.",
+"Nek kerja kuwi penting, kenapa turu luwih nyenengake?",
+"Aku arep olahraga. Olahragane mindah bantal.",
+"Kerja iku butuh motivasi. Motivasi kuwi butuh duit. Duit kuwi butuh kerja.",
+"Aku dudu pengangguran, aku investor wektu.",
+"Pak, aku lagi istirahat saka istirahat.",
+"Aku wis ngirim lamaran. Lamaran kuwi tak kirim menyang grup WhatsApp keluarga.",
+"Nek ana lowongan, kabari. Nanging nek kudu tangi esuk, pikir-pikir dhisik.",
+"Aku iki pengangguran profesional. Sertifikatku tak gawe saka kertas bungkus gorengan.",
+"Wingi aku arep kerja. Nanging kasurku ngomong, 'ojo ninggal aku'.",
+"Aku ora males, aku mung lagi nunggu rejeki mlebu tanpa mengetuk.",
+"Nek turu iso dadi profesi, aku wis dadi direktur.",
+"Pak, aku wis produktif. Wis mindah posisi turu saka kiwa menyang tengen.",
+"Aku arep golek kerja. Tapi nek kerjaane abot, aku goleki maneh.",
+"Pengangguran iki angel. Nek ora kerja, ora duwe duit. Nek kerja, ora duwe wektu turu.",
+"Aku wis nggawe CV. Isine pengalaman turu, mangan, lan ngeluh.",
+"Wingi aku nglamar dadi satpam. Ditolak merga aku keturon pas wawancara.",
+"Pak, nek kowe duwe kerjaan, kabari. Tapi nek gajine kurang, aku tak pikir nganti telung taun.",
+"Aku wis latihan tangi esuk. Tangi jam 11, iki kemajuan.",
+"Aku pengin sukses. Tapi suksesku lagi loading, sinyale ilang."
+]
+}
+
+];
+
+
+// ==================================================
+// NPC OUTFIT DAN DATA
+// ==================================================
+
+let npcs=[];
+
+for(let i=0;i<npcData.length;i++){
+
+let d=npcData[i];
+
+npcs.push({
+
+name:d.name,
+job:d.job,
+rank:d.rank,
+
+skin:d.skin,
+hair:d.hair,
+shirt:d.shirt,
+pants:d.pants,
+
+hat:d.hat,
+accessory:d.accessory,
+personality:d.personality,
+
+dialog:d.dialogs,
+
+lastDialog:-1,
+
+x:1000+(i%5)*140,
+y:1050+Math.floor(i/5)*130,
+
+dx:0,dy:0,
+timer:random(2,5),
+frame:0
+});
+
+}
+
+
+// ==================================================
+// RANK
+// ==================================================
+
+const ranks=[
+"KERE",
+"WARGA",
+"LUMAYAN",
+"KAYA",
+"JURAGAN",
+"SULTAN"
+];
+
+
+// ==================================================
+// HOUSE
+// ==================================================
+
+let houses=[];
+
+function house(x,y,w=85,h=75){
+houses.push({
+x,y,w,h,
+wall:choose(["#e8d3a4","#f1e0bd","#d1aa7b"]),
+roof:choose(["#a93e34","#8e4035","#a56a3c"])
+});
+}
+
+house(700,700);
+house(850,700);
+house(1000,700);
+house(1150,700);
+house(1650,700);
+house(1800,700);
+house(1950,700);
+house(2100,700);
+
+house(700,900);
+house(850,900);
+house(1000,900);
+house(1150,900);
+house(1650,900);
+house(1800,900);
+house(1950,900);
+
+house(700,1500);
+house(850,1500);
+house(1000,1500);
+house(1150,1500);
+house(1650,1500);
+house(1800,1500);
+house(1950,1500);
+house(2100,1500);
+
+house(800,1750);
+house(950,1750);
+house(1100,1750);
+house(1600,1750);
+house(1750,1750);
+house(1900,1750);
+
+
+// ==================================================
+// TREE
+// ==================================================
+
+let trees=[];
+
+for(let i=0;i<100;i++){
+trees.push({
+x:random(50,W-50),
+y:random(50,H-50),
+alive:true,
+timer:0
+});
+}
+
+
+// ==================================================
+// ROCK
+// ==================================================
+
+let rocks=[];
+
+for(let i=0;i<40;i++){
+rocks.push({
+x:random(50,W-50),
+y:random(50,H-50),
+alive:true,
+timer:0
+});
+}
+
+
+// ==================================================
+// ANIMAL
+// ==================================================
+
+let animals=[];
+
+for(let i=0;i<24;i++){
+animals.push({
+type:choose(["ayam","bebek","kambing","sapi","kucing","anjing"]),
+x:random(800,1800),
+y:random(800,1600),
+dx:0,dy:0,
+timer:random(1,4)
+});
+}
+
+
+// ==================================================
+// TERRAIN
+// ==================================================
+
+const terrain=document.createElement("canvas");
+terrain.width=W;
+terrain.height=H;
+const tc=terrain.getContext("2d");
+
+function buildTerrain(){
+
+tc.fillStyle="#78b95b";
+tc.fillRect(0,0,W,H);
+
+for(let i=0;i<13000;i++){
+tc.fillStyle=choose(["#70b253","#83c467","#69a84c","#91ca70"]);
+tc.fillRect(random(0,W),random(0,H),3,3);
+}
+
+tc.fillStyle="#c9a474";
+tc.fillRect(300,1050,2200,90);
+tc.fillRect(1250,150,100,1900);
+tc.fillRect(600,650,1500,60);
+tc.fillRect(600,1450,1500,60);
+
+tc.fillStyle="#54a84c";
+tc.fillRect(2100,1600,450,500);
+
+for(let x=2120;x<2500;x+=45){
+tc.fillStyle="#75bd64";
+tc.fillRect(x,1620,25,460);
+}
+
+tc.fillStyle="#478a3b";
+tc.fillRect(50,50,450,450);
+tc.fillRect(2100,50,450,400);
+
+tc.fillStyle="#45afd0";
+tc.beginPath();
+tc.ellipse(500,1800,300,220,0,0,Math.PI*2);
+tc.fill();
+
+tc.strokeStyle="#b4e9e9";
+tc.lineWidth=6;
+tc.stroke();
+
+}
+
+buildTerrain();
+
+
+// ==================================================
+// COLLISION
+// ==================================================
+
+function collision(x,y){
+
+if(x<20||y<20||x>W-20||y>H-20)return true;
+
+for(let h of houses){
+if(x>h.x-12&&x<h.x+h.w+12&&
+y>h.y-12&&y<h.y+h.h+12)return true;
+}
+
+for(let t of trees){
+if(t.alive&&Math.hypot(x-t.x,y-t.y)<24)return true;
+}
+
+for(let r of rocks){
+if(r.alive&&Math.hypot(x-r.x,y-r.y)<22)return true;
+}
+
+return false;
+
+}
+
+
+// ==================================================
+// HOUSE DRAW
+// ==================================================
+
+function drawHouse(h){
+
+ctx.fillStyle="#0003";
+ctx.fillRect(h.x+7,h.y+10,h.w,h.h);
+
+ctx.fillStyle=h.wall;
+ctx.fillRect(h.x,h.y+20,h.w,h.h-20);
+
+ctx.fillStyle=h.roof;
+ctx.beginPath();
+ctx.moveTo(h.x-10,h.y+25);
+ctx.lineTo(h.x+h.w/2,h.y-25);
+ctx.lineTo(h.x+h.w+10,h.y+25);
+ctx.fill();
+
+ctx.fillStyle="#75c2d5";
+ctx.fillRect(h.x+10,h.y+40,18,18);
+ctx.fillRect(h.x+h.w-28,h.y+40,18,18);
+
+ctx.strokeStyle="#593b29";
+ctx.lineWidth=3;
+ctx.strokeRect(h.x+10,h.y+40,18,18);
+ctx.strokeRect(h.x+h.w-28,h.y+40,18,18);
+
+ctx.fillStyle="#70472c";
+ctx.fillRect(h.x+h.w/2-12,h.y+h.h-30,24,30);
+
+}
+
+
+// ==================================================
+// TREE DRAW
+// ==================================================
+
+function drawTree(t){
+
+ctx.fillStyle="#795333";
+ctx.fillRect(t.x-7,t.y,14,30);
+
+ctx.fillStyle="#246c35";
+ctx.beginPath();
+ctx.arc(t.x,t.y-15,27,0,Math.PI*2);
+ctx.fill();
+
+ctx.fillStyle="#388b43";
+ctx.beginPath();
+ctx.arc(t.x-15,t.y-30,22,0,Math.PI*2);
+ctx.fill();
+
+ctx.beginPath();
+ctx.arc(t.x+15,t.y-30,22,0,Math.PI*2);
+ctx.fill();
+
+ctx.fillStyle="#56a852";
+ctx.beginPath();
+ctx.arc(t.x,t.y-40,15,0,Math.PI*2);
+ctx.fill();
+
+}
+
+
+// ==================================================
+// ROCK DRAW
+// ==================================================
+
+function drawRock(r){
+
+ctx.fillStyle="#777";
+ctx.beginPath();
+ctx.moveTo(r.x-18,r.y+10);
+ctx.lineTo(r.x-12,r.y-10);
+ctx.lineTo(r.x+5,r.y-18);
+ctx.lineTo(r.x+20,r.y-3);
+ctx.lineTo(r.x+15,r.y+15);
+ctx.lineTo(r.x-10,r.y+18);
+ctx.fill();
+
+}
+
+
+// ==================================================
+// CHARACTER DRAW WITH OUTFITS
+// ==================================================
+
+function character(x,y,n,frame,isPlayer=false){
+
+let leg=frame%2===0?2:0;
+
+ctx.fillStyle="#0003";
+ctx.beginPath();
+ctx.ellipse(x,y+15,12,5,0,0,Math.PI*2);
+ctx.fill();
+
+ctx.fillStyle=n.pants||"#333";
+
+ctx.fillRect(x-7,y+5,5,12+leg);
+ctx.fillRect(x+2,y+5,5,12-leg);
+
+ctx.fillStyle=n.shirt||"#347dcc";
+ctx.fillRect(x-10,y-10,20,18);
+
+ctx.fillStyle=n.skin||"#edbd91";
+ctx.fillRect(x-13,y-8,4,12);
+ctx.fillRect(x+9,y-8,4,12);
+
+ctx.fillStyle=n.skin||"#edbd91";
+ctx.beginPath();
+ctx.arc(x,y-18,11,0,Math.PI*2);
+ctx.fill();
+
+ctx.fillStyle=n.hair||"#34251d";
+
+ctx.beginPath();
+ctx.arc(x,y-22,11,Math.PI,Math.PI*2);
+ctx.fill();
+
+ctx.fillRect(x-10,y-22,20,4);
+
+ctx.fillStyle="#222";
+ctx.fillRect(x-5,y-18,2,2);
+ctx.fillRect(x+3,y-18,2,2);
+
+ctx.fillStyle="#9b5141";
+ctx.fillRect(x-2,y-13,4,2);
+
+if(n.hat==="cap"){
+ctx.fillStyle=n.shirt;
+ctx.fillRect(x-11,y-29,22,6);
+ctx.fillRect(x+3,y-27,12,3);
+}
+
+if(n.hat==="caping"){
+ctx.fillStyle="#c6a75d";
+ctx.beginPath();
+ctx.moveTo(x-16,y-27);
+ctx.lineTo(x,y-40);
+ctx.lineTo(x+16,y-27);
+ctx.fill();
+ctx.fillRect(x-16,y-27,32,3);
+}
+
+if(n.hat==="peci"){
+ctx.fillStyle="#222";
+ctx.fillRect(x-8,y-32,16,8);
+}
+
+if(n.hat==="helmet"){
+ctx.fillStyle="#e6bd34";
+ctx.beginPath();
+ctx.arc(x,y-23,13,Math.PI,Math.PI*2);
+ctx.fill();
+ctx.fillRect(x-12,y-23,24,4);
+}
+
+if(n.hat==="hijab"){
+ctx.fillStyle=n.shirt;
+ctx.beginPath();
+ctx.arc(x,y-19,14,Math.PI,Math.PI*2);
+ctx.fill();
+ctx.fillRect(x-13,y-20,26,18);
+ctx.fillStyle=n.skin;
+ctx.beginPath();
+ctx.arc(x,y-18,9,0,Math.PI*2);
+ctx.fill();
+}
+
+if(n.accessory==="glasses"){
+ctx.strokeStyle="#222";
+ctx.lineWidth=2;
+ctx.strokeRect(x-8,y-20,6,5);
+ctx.strokeRect(x+2,y-20,6,5);
+ctx.beginPath();
+ctx.moveTo(x-2,y-18);
+ctx.lineTo(x+2,y-18);
+ctx.stroke();
+}
+
+if(n.accessory==="mustache"){
+ctx.fillStyle="#39251b";
+ctx.fillRect(x-5,y-14,4,3);
+ctx.fillRect(x+1,y-14,4,3);
+}
+
+if(isPlayer){
+ctx.fillStyle="white";
+ctx.font="bold 12px Arial";
+ctx.textAlign="center";
+ctx.fillText("KAMU",x,y-38);
+}
+
+}
+
+
+// ==================================================
+// NPC DRAW
+// ==================================================
+
+function drawNPC(n){
+
+character(n.x,n.y,n,Math.floor(time*5));
+
+ctx.fillStyle="white";
+ctx.font="12px Arial";
+ctx.textAlign="center";
+ctx.fillText(n.name,n.x,n.y-43);
+
+ctx.fillStyle="#a9ffd0";
+ctx.font="9px Arial";
+ctx.fillText(n.job,n.x,n.y-32);
+
+ctx.fillStyle="#ffdd77";
+ctx.font="9px Arial";
+ctx.fillText(ranks[n.rank],n.x,n.y-22);
+
+}
+
+
+// ==================================================
+// ANIMAL
+// ==================================================
+
+function drawAnimal(a){
+
+ctx.fillStyle="#0003";
+ctx.beginPath();
+ctx.ellipse(a.x,a.y+8,12,5,0,0,Math.PI*2);
+ctx.fill();
+
+if(a.type==="ayam"||a.type==="bebek"){
+
+ctx.fillStyle=a.type==="ayam"?"#eee1bb":"#eee9bd";
+
+ctx.beginPath();
+ctx.ellipse(a.x,a.y,11,8,0,0,Math.PI*2);
+ctx.fill();
+
+ctx.fillStyle="#f4a52b";
+ctx.fillRect(a.x+8,a.y-2,8,3);
+
+if(a.type==="ayam"){
+ctx.fillStyle="#e74332";
+ctx.fillRect(a.x+2,a.y-12,5,5);
+}
+
+}else{
+
+ctx.fillStyle=
+a.type==="sapi"?"#eee":
+a.type==="kambing"?"#d6c6a5":
+a.type==="kucing"?"#777":"#b88a61";
+
+ctx.fillRect(a.x-12,a.y-7,24,14);
+ctx.fillRect(a.x+7,a.y-13,10,10);
+
+}
+
+}
+
+
+// ==================================================
+// RANDOM NPC DIALOG WITHOUT REPEAT
+// ==================================================
+
+function getDialog(n){
+
+if(n.dialog.length<=1)
+return n.dialog[0];
+
+let index;
+
+do{
+index=Math.floor(Math.random()*n.dialog.length);
+}
+while(index===n.lastDialog);
+
+n.lastDialog=index;
+
+return n.dialog[index];
+
+}
+
+
+// ==================================================
+// NEAREST
+// ==================================================
+
+function nearest(){
+
+let obj=null;
+let dist=65;
+
+for(let n of npcs){
+
+let d=Math.hypot(player.x-n.x,player.y-n.y);
+
+if(d<dist){
+dist=d;
+obj=n;
+}
+
+}
+
+for(let t of trees){
+
+if(!t.alive)continue;
+
+let d=Math.hypot(player.x-t.x,player.y-t.y);
+
+if(d<dist){
+dist=d;
+obj=t;
+}
+
+}
+
+for(let r of rocks){
+
+if(!r.alive)continue;
+
+let d=Math.hypot(player.x-r.x,player.y-r.y);
+
+if(d<dist){
+dist=d;
+obj=r;
+}
+
+}
+
+for(let a of animals){
+
+let d=Math.hypot(player.x-a.x,player.y-a.y);
+
+if(d<dist){
+dist=d;
+obj=a;
+}
+
+}
+
+return obj;
+
+}
+
+
+// ==================================================
+// MESSAGE
+// ==================================================
+
+function message(title,text){
+
+document.getElementById("dialog").style.display="block";
+document.getElementById("name").innerText=title;
+document.getElementById("text").innerText=text;
+
+}
+
+function closeDialog(){
+
+document.getElementById("dialog").style.display="none";
+
+}
+
+
+// ==================================================
+// INTERACTION
+// ==================================================
+
+function interact(){
+
+let o=nearest();
+
+if(!o){
+
+message("INFO","Ora ana wong utawa barang cedhak, Bos.");
+return;
+
+}
+
+if(o.dialog){
+
+message(
+o.name+" | "+o.job+" | "+ranks[o.rank],
+getDialog(o)
+);
+
+return;
+
+}
+
+if(trees.includes(o)){
+
+o.alive=false;
+o.timer=30;
+
+player.wood++;
+player.xp+=5;
+
+message("POHON","KRAK! Entuk kayu siji 🪵");
+
+return;
+
+}
+
+if(rocks.includes(o)){
+
+o.alive=false;
+o.timer=30;
+
+player.stone++;
+player.xp+=5;
+
+message("BATU","Kowe njupuk watu. +1 🪨");
+
+return;
+
+}
+
+if(o.type){
+
+message(
+o.type.toUpperCase(),
+"Oalah "+o.type+"! Ojo mlayu, aku mung arep ngobrol."
+);
+
+}
+
+}
+
+
+// ==================================================
+// FISH
+// ==================================================
+
+function fishing(){
+
+let d=Math.hypot(player.x-500,player.y-1800);
+
+if(d>340){
+
+message("MANCING","Cedhak danau dhisik, Bos.");
+return;
+
+}
+
+player.hunger-=5;
+
+if(Math.random()<.75){
+
+player.fish++;
+player.xp+=10;
+
+message("MANCING","NYEMPLUNG! Entuk iwak 🐟");
+
+}else{
+
+message("MANCING","Iwake lagi rapat RT.");
+
+}
+
+}
+
+
+// ==================================================
+// EAT
+// ==================================================
+
+function eat(){
+
+if(player.money<1000){
+
+message("WARUNG","Dhuwitmu kurang. Sega regane Rp1.000.");
+return;
+
+}
+
+player.money-=1000;
+player.hunger=100;
+
+message("WARUNG","Weteng wareg! Dhuwit Rp1.000 ilang.");
+
+}
+
+
+// ==================================================
+// SELL
+// ==================================================
+
+function sell(){
+
+let total=
+player.wood*500+
+player.stone*700+
+player.fish*1500;
+
+if(total===0){
+
+message("PASAR","Ora duwe barang kanggo didol.");
+return;
+
+}
+
+player.money+=total;
+
+player.wood=0;
+player.stone=0;
+player.fish=0;
+
+message("PASAR","Barang payu kabeh! Rp"+total.toLocaleString("id-ID"));
+
+}
+
+
+// ==================================================
+// KEY
+// ==================================================
+
+window.addEventListener("keydown",e=>{
+
+if(e.repeat)return;
+
+let k=e.key.toLowerCase();
+
+if(k==="e"){
+
+if(document.getElementById("dialog").style.display==="block")
+closeDialog();
+
+else
+interact();
+
+}
+
+if(k==="f")fishing();
+if(k==="q")eat();
+if(k==="r")sell();
+
+});
+
+
+// ==================================================
+// UPDATE
+// ==================================================
+
+function update(){
+    let dx=0,dy=0;
+
+    // Kontrol keyboard
+    if(keys["w"]||keys["arrowup"])dy-=1;
+    if(keys["s"]||keys["arrowdown"])dy+=1;
+    if(keys["a"]||keys["arrowleft"])dx-=1;
+    if(keys["d"]||keys["arrowright"])dx+=1;
+
+    // Kontrol joystick HP
+    dx+=mobileDX;
+    dy+=mobileDY;
+
+    // Biar kecepatan diagonal tidak lebih cepat
+    let magnitude=Math.hypot(dx,dy);
+    if(magnitude>1){
+        dx/=magnitude;
+        dy/=magnitude;
+    }
+
+    // Lari menggunakan SHIFT atau tombol HP
+    let speed=(keys["shift"]||mobileRunning)?4:2.5;
+
+if(dx&&dy){
+dx*=.707;
+dy*=.707;
+}
+
+if(dx||dy){
+
+player.frame++;
+
+if(dx>0)player.direction="right";
+if(dx<0)player.direction="left";
+if(dy>0)player.direction="down";
+if(dy<0)player.direction="up";
+
+if(!collision(player.x+dx*speed,player.y))
+player.x+=dx*speed;
+
+if(!collision(player.x,player.y+dy*speed))
+player.y+=dy*speed;
+
+player.hunger-=.003;
+// KIRIM POSISI KE SERVER
+socket.emit("move", {
+    x: player.x,
+    y: player.y
+});
+
+}
+
+for(let n of npcs){
+
+n.timer-=.016;
+
+if(n.timer<=0){
+
+n.timer=random(2,5);
+n.dx=random(-1,1);
+n.dy=random(-1,1);
+
+}
+
+let nx=n.x+n.dx*.3;
+let ny=n.y+n.dy*.3;
+
+if(!collision(nx,ny)){
+n.x=nx;
+n.y=ny;
+}
+
+n.frame++;
+
+}
+
+for(let a of animals){
+
+a.timer-=.016;
+
+if(a.timer<=0){
+
+a.timer=random(2,5);
+a.dx=random(-1,1);
+a.dy=random(-1,1);
+
+}
+
+a.x+=a.dx*.3;
+a.y+=a.dy*.3;
+
+}
+
+for(let t of trees){
+
+if(!t.alive){
+
+t.timer-=.016;
+
+if(t.timer<=0)t.alive=true;
+
+}
+
+}
+
+for(let r of rocks){
+
+if(!r.alive){
+
+r.timer-=.016;
+
+if(r.timer<=0)r.alive=true;
+
+}
+
+}
+
+if(player.xp>=player.level*100){
+
+player.xp=0;
+player.level++;
+
+message("LEVEL UP","Levelmu saiki "+player.level+"!");
+
+}
+
+player.hunger=Math.max(0,player.hunger);
+
+}
+
+
+// ==================================================
+// CAMERA
+// ==================================================
+
+function updateCamera(){
+
+camera.x=player.x-canvas.width/2;
+camera.y=player.y-canvas.height/2;
+
+camera.x=Math.max(0,Math.min(W-canvas.width,camera.x));
+camera.y=Math.max(0,Math.min(H-canvas.height,camera.y));
+
+}
+
+
+// ==================================================
+// MINIMAP
+// ==================================================
+
+function drawMap(){
+
+mctx.fillStyle="#78b95b";
+mctx.fillRect(0,0,150,150);
+
+mctx.fillStyle="#c9a474";
+mctx.fillRect(15,70,120,5);
+mctx.fillRect(70,10,5,130);
+
+mctx.fillStyle="#45afd0";
+
+mctx.beginPath();
+mctx.ellipse(30,120,18,15,0,0,Math.PI*2);
+mctx.fill();
+
+mctx.fillStyle="#a94035";
+
+for(let h of houses){
+
+mctx.fillRect(
+h.x/W*150,
+h.y/H*150,
+3,3
+);
+
+}
+
+mctx.fillStyle="#ffff00";
+
+mctx.beginPath();
+mctx.arc(
+player.x/W*150,
+player.y/H*150,
+4,0,Math.PI*2
+);
+mctx.fill();
+
+}
+
+
+// ==================================================
+// HUD
+// ==================================================
+
+function hud(){
+
+document.getElementById("money").innerText=
+player.money.toLocaleString("id-ID");
+
+document.getElementById("hunger").innerText=
+Math.floor(player.hunger);
+
+document.getElementById("wood").innerText=player.wood;
+document.getElementById("stone").innerText=player.stone;
+document.getElementById("fish").innerText=player.fish;
+document.getElementById("level").innerText=player.level;
+document.getElementById("xp").innerText=player.xp;
+
+}
+
+
+// ==================================================
+// MAIN LOOP
+// ==================================================
+
+function loop(){
+
+time+=.016;
+
+update();
+updateCamera();
+
+ctx.clearRect(0,0,canvas.width,canvas.height);
+
+ctx.save();
+
+ctx.translate(-camera.x,-camera.y);
+
+ctx.drawImage(terrain,0,0);
+
+for(let h of houses)drawHouse(h);
+
+for(let t of trees)
+if(t.alive)drawTree(t);
+
+for(let r of rocks)
+if(r.alive)drawRock(r);
+
+for(let a of animals)drawAnimal(a);
+
+for(let n of npcs)drawNPC(n);
+// PEMAIN ONLINE LAIN
+for(const id in otherPlayers){
+
+    const p = otherPlayers[id];
+
+    character(
+        p.x,
+        p.y,
+        {
+            skin:"#edbd91",
+            hair:"#34251d",
+            shirt:"#e74c3c",
+            pants:"#333",
+            hat:"none",
+            accessory:"none"
+        },
+        0,
+        false
+    );
+
+    ctx.fillStyle="white";
+    ctx.font="bold 12px Arial";
+    ctx.textAlign="center";
+    ctx.fillText(p.name,p.x,p.y-35);
+}
+
+character(
+player.x,
+player.y,
+{
+skin:"#edbd91",
+hair:"#34251d",
+shirt:"#347dcc",
+pants:"#333",
+hat:"none",
+accessory:"none"
+},
+player.frame,
+true
+);
+
+ctx.restore();
+
+drawMap();
+hud();
+
+requestAnimationFrame(loop);
+
+}
+
+loop();
+
+
+// ==================================================
+// SAVE
+// ==================================================
+
+function save(){
+
+localStorage.setItem("desaSave",JSON.stringify(player));
+
+}
+
+function load(){
+
+let d=localStorage.getItem("desaSave");
+
+if(d){
+
+try{
+
+Object.assign(player,JSON.parse(d));
+
+}catch(e){}
+
+}
+
+}
+
+load();
+
+setInterval(save,5000);
+
+window.addEventListener("beforeunload",save);
+
+</script>
+</body>
+</html>
